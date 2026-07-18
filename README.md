@@ -4,19 +4,33 @@ A small Linux service that sets NVIDIA GPU blower speed from GPU temperature.
 It uses NVML, identifies each GPU by UUID, and leaves clocks, power limits,
 drivers, and running jobs alone.
 
-## The result that led to this script
+## Quick install
 
-On a dual RTX PRO 6000 Blackwell Max-Q workstation, a training job used about
-300 W and drove one GPU to 83–87°C. Raising the 420 mm radiator and six 140 mm
-case fans to full speed did not lower the GPU temperature. The GPU's own blower
-still ran at about 59%.
+```bash
+git clone https://github.com/keithtyser/nvidia-gpu-blower-controller.git
+cd nvidia-gpu-blower-controller
+sudo ./install.sh
+```
 
-This controller raised the GPU blower to about 75–79% at load. The same job then
-ran at 71–74°C, with a live reading of 72°C. The job kept the same PID and VRAM
-allocation. The host did not reboot.
+The installer:
 
-That is one machine, not a promise. Your result will depend on your GPU, case,
-room temperature, and workload.
+1. Detects NVIDIA GPUs and their UUIDs.
+2. Runs the curve self-test.
+3. Runs a compatibility check without changing fan settings.
+4. Installs the controller, systemd unit, and generated UUID configuration.
+5. Asks before it enables or starts manual fan control.
+
+Useful options:
+
+```text
+--check-only       Detect and test without installing files.
+--no-start         Install without enabling or starting the service.
+--gpu GPU-...      Select one detected GPU; repeat for more than one.
+--yes              Accept prompts, including service activation.
+```
+
+AI agents should read [`AGENTS.md`](AGENTS.md) before installing. Its default
+workflow checks compatibility and protects running GPU jobs before activation.
 
 ## Fan curve
 
@@ -59,50 +73,25 @@ down keep the fan from hunting near a curve point.
 Not every NVIDIA GPU supports `nvmlDeviceSetFanSpeed_v2`. Run the read-only
 check before you start the service.
 
-## Install
-
-First, list your GPU UUIDs:
+## Check without installing
 
 ```bash
-nvidia-smi --query-gpu=uuid,name --format=csv,noheader
+sudo ./install.sh --check-only
 ```
 
-Install the files:
+This detects GPUs and verifies the required NVML calls. It does not change fan
+settings or install files. It may create a process lock under `/run`.
+
+## Install without starting
 
 ```bash
-sudo install -m 0755 src/nvidia_gpu_blower_controller.py \
-  /usr/local/sbin/nvidia-gpu-blower-controller.py
-sudo install -m 0644 systemd/nvidia-gpu-blower-controller.service \
-  /etc/systemd/system/nvidia-gpu-blower-controller.service
-sudo install -m 0644 config/nvidia-gpu-blower-controller.env.example \
-  /etc/default/nvidia-gpu-blower-controller
-sudoedit /etc/default/nvidia-gpu-blower-controller
+sudo ./install.sh --no-start
 ```
 
-Replace both example values in `GPU_UUIDS`. Use one UUID for a one-GPU system.
-
-Test the curve math without loading NVML:
+Activate the installed service later with:
 
 ```bash
-python3 src/nvidia_gpu_blower_controller.py --self-test
-```
-
-Run the hardware check. This reads GPU state but does not change fan settings:
-
-```bash
-sudo sh -c 'set -a; . /etc/default/nvidia-gpu-blower-controller; \
-  exec /usr/bin/python3 /usr/local/sbin/nvidia-gpu-blower-controller.py --check'
-```
-
-Only continue if the check finds the right GPUs and reports one fan per GPU.
-Starting the service takes manual control of those fans. Test that step during a
-maintenance window, not during a job you cannot afford to lose.
-
-```bash
-sudo systemctl daemon-reload
 sudo systemctl enable --now nvidia-gpu-blower-controller.service
-systemctl status nvidia-gpu-blower-controller.service
-journalctl -u nvidia-gpu-blower-controller.service -f
 ```
 
 ## Stop and return control to NVIDIA
@@ -120,13 +109,13 @@ Edit `FAN_CURVE` near the top of the script, then run `--self-test`. Keep the
 points ordered by temperature. Make small changes and watch temperature and fan
 speed under a safe test load.
 
-## Source
+## Development
 
-The public code comes from the controller first run on the author's workstation
-on July 18, 2026. The live source had SHA-256
-`7ad561d5761bb024497c29c5c8d75b76fdac29c17d11c6f9b39e318960569fe3`.
-This public version removes the workstation name and its two GPU UUIDs. The fan
-curve and control logic are unchanged.
+```bash
+bash -n install.sh
+bash tests/test_install.sh
+python3 src/nvidia_gpu_blower_controller.py --self-test
+```
 
 ## License
 
